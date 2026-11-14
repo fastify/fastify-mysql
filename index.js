@@ -9,77 +9,102 @@ function fastifyMysql (fastify, options, next) {
   const config = connectionString || connectionOptions
   const isConnection = type === 'connection'
   let cancelled = false
-  let cleanup
+  let cleanupPromise
   let clientPromise
 
   // Install lifecycle handlers before acquiring a client. Promise connections can
   // arrive after boot has failed; shutdown must also await and close those clients.
-  fastify.addHook('onClose', () => close())
-  function close () {
+  fastify.addHook('onClose', () => closeClientOnce())
+  function closeClientOnce () {
     cancelled = true
-    cleanup ||= clientPromise.then(client => usePromise
-      ? client.end()
-      : new Promise((resolve, reject) => client.end(err => err ? reject(err) : resolve())), () => {})
-    return cleanup
+    if (!cleanupPromise) {
+      cleanupPromise = clientPromise.then(
+        client => endClient(client, usePromise),
+        // Acquisition failed, so there is no client to close.
+        () => {}
+      )
+    }
+    return cleanupPromise
   }
 
-  function decorateClient (client) {
-    const db = {
-      format,
-      escape,
-      escapeId,
-      [isConnection ? 'connection' : 'pool']: client,
-      query: client.query.bind(client),
-      execute: client.execute.bind(client)
-    }
-    if (!isConnection) db.getConnection = client.getConnection.bind(client)
-
-    if (name) {
-      if (!fastify.mysql) {
-        fastify.decorate('mysql', Object.create(null))
-      }
-
-      if (Object.hasOwn(fastify.mysql, name)) {
-        throw new Error(`fastify-mysql '${name}' instance name has already been registered`)
-      }
-
-      fastify.mysql[name] = db
-    } else {
-      if (fastify.mysql) {
-        throw new Error('fastify-mysql has already been registered')
-      }
-      fastify.decorate('mysql', db)
-    }
-  }
-
-  // A separate initialization step lets after() observe its timeout without
-  // calling ready() during registration, which would stall await register().
+  // Client acquisition does not observe Fastify startup timeouts. This child
+  // step lets after() initiate cleanup on timeout, even without an explicit close.
+  // Calling ready() here instead would stall awaited registration.
   fastify.register(fp(function initializeMySQL (_fastify, _options, done) {
     clientPromise = Promise.resolve().then(() => isConnection
       ? mysql.createConnection(config)
       : mysql.createPool(config))
 
     clientPromise.then(async client => {
-      if (usePromise) {
-        await client.query('SELECT NOW()')
-      } else {
-        await new Promise((resolve, reject) => client.query('SELECT NOW()', err => err ? reject(err) : resolve()))
-      }
+      await checkConnection(client, usePromise)
       if (cancelled) return
 
-      decorateClient(client)
+      decorateClient(fastify, client, name, isConnection)
       done()
     }).catch(async err => {
-      const notify = !cancelled
-      await close().catch(() => {})
-      if (notify) done(err)
+      const shouldNotifyStartup = !cancelled
+      // Preserve the startup error; close() still observes any cleanup failure.
+      await closeClientOnce().catch(() => {})
+      if (shouldNotifyStartup) done(err)
     })
   }))
   fastify.after((err, done) => {
-    if (err) close().catch(() => {})
+    // Report the boot error immediately; shutdown awaits the cached cleanup.
+    if (err) closeClientOnce().catch(() => {})
     done(err)
   })
   next()
+}
+
+function checkConnection (client, usePromise) {
+  if (usePromise) return client.query('SELECT NOW()')
+
+  return new Promise((resolve, reject) => {
+    client.query('SELECT NOW()', err => {
+      if (err) reject(err)
+      else resolve()
+    })
+  })
+}
+
+function endClient (client, usePromise) {
+  if (usePromise) return client.end()
+
+  return new Promise((resolve, reject) => {
+    client.end(err => {
+      if (err) reject(err)
+      else resolve()
+    })
+  })
+}
+
+function decorateClient (fastify, client, name, isConnection) {
+  const db = {
+    format,
+    escape,
+    escapeId,
+    [isConnection ? 'connection' : 'pool']: client,
+    query: client.query.bind(client),
+    execute: client.execute.bind(client)
+  }
+  if (!isConnection) db.getConnection = client.getConnection.bind(client)
+
+  if (name) {
+    if (!fastify.mysql) {
+      fastify.decorate('mysql', Object.create(null))
+    }
+
+    if (Object.hasOwn(fastify.mysql, name)) {
+      throw new Error(`fastify-mysql '${name}' instance name has already been registered`)
+    }
+
+    fastify.mysql[name] = db
+  } else {
+    if (fastify.mysql) {
+      throw new Error('fastify-mysql has already been registered')
+    }
+    fastify.decorate('mysql', db)
+  }
 }
 
 function isMySQLPoolOrPromisePool (obj) {
