@@ -19,7 +19,12 @@ function fastifyMysql (fastify, options, next) {
     cancelled = true
     if (!cleanupPromise) {
       cleanupPromise = clientPromise.then(
-        client => endClient(client, usePromise),
+        client => {
+          // A callback connection exists before its handshake completes. If it
+          // fails, mysql2 may never invoke end()'s callback; discard it directly.
+          if (isConnection && !usePromise && !client.authorized) return client.destroy()
+          return endClient(client, usePromise)
+        },
         // Acquisition failed, so there is no client to close.
         () => {}
       )
@@ -41,10 +46,10 @@ function fastifyMysql (fastify, options, next) {
 
       decorateClient(fastify, client, name, isConnection)
       done()
-    }).catch(async err => {
+    }).catch(err => {
       const shouldNotifyStartup = !cancelled
       // Preserve the startup error; close() still observes any cleanup failure.
-      await closeClientOnce().catch(() => {})
+      closeClientOnce().catch(() => {})
       if (shouldNotifyStartup) done(err)
     })
   }))

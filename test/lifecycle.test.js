@@ -16,6 +16,20 @@ const config = {
   connectionLimit: 1
 }
 
+for (const promise of [false, true]) {
+  for (const type of ['pool', 'connection']) {
+    test(`${promise ? 'promise' : 'callback'} ${type}: invalid credentials report the authentication error and close`, { timeout: 5000 }, async t => {
+      const app = Fastify({ pluginTimeout: 1000 })
+      t.after(() => app.close())
+      app.register(plugin, { ...config, promise, type, user: 'fastify_mysql_invalid_user', password: 'invalid' })
+      await t.assert.rejects(app.ready(), { code: 'ER_ACCESS_DENIED_ERROR' })
+      await app.close()
+      await app.close()
+      t.assert.strictEqual(app.hasDecorator('mysql'), false)
+    })
+  }
+}
+
 // Hold the real server handshake until the test explicitly allows it through.
 async function delayedDatabase (t) {
   let release
