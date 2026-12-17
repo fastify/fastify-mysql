@@ -127,7 +127,7 @@ function isMySQLPromiseConnection (obj) {
 }
 
 module.exports = fp(fastifyMysql, {
-  fastify: '5.x',
+  fastify: '6.x',
   name: '@fastify/mysql'
 })
 module.exports.default = fastifyMysql
