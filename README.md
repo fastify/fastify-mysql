@@ -17,7 +17,8 @@ npm i @fastify/mysql
 ### Compatibility
 | Plugin version | Fastify version |
 | ---------------|-----------------|
-| `>=5.x`        | `^5.x`          |
+| `>=6.x`        | `^6.x`          |
+| `^5.x`         | `^5.x`          |
 | `^4.x`         | `^4.x`          |
 | `>=2.x <4.x`   | `^3.x`          |
 | `>=0.x <2.x`   | `^2.x`          |
