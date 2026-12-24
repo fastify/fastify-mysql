@@ -1,6 +1,6 @@
 {
   "name": "@fastify/mysql",
-  "version": "5.0.5",
+  "version": "6.0.0-rc.0",
   "description": "Fastify Mysql connection plugin",
   "main": "index.js",
   "type": "commonjs",
