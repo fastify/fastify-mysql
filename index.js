@@ -95,15 +95,15 @@ function decorateClient (fastify, client, name, isConnection) {
   if (!isConnection) db.getConnection = client.getConnection.bind(client)
 
   if (name) {
-    if (!fastify.mysql) {
-      fastify.decorate('mysql', Object.create(null))
+    if (!Object.hasOwn(fastify, 'mysql')) {
+      fastify.decorate('mysql', Object.assign(Object.create(null), fastify.mysql))
     }
 
     if (Object.hasOwn(fastify.mysql, name)) {
       throw new Error(`fastify-mysql '${name}' instance name has already been registered`)
     }
 
-    fastify.mysql[name] = db
+    Object.defineProperty(fastify.mysql, name, { value: db, enumerable: true, configurable: true, writable: true })
   } else {
     if (fastify.mysql) {
       throw new Error('fastify-mysql has already been registered')
@@ -137,7 +137,7 @@ function isMySQLPromiseConnection (obj) {
 }
 
 module.exports = fp(fastifyMysql, {
-  fastify: '5.x',
+  fastify: '6.x',
   name: '@fastify/mysql'
 })
 module.exports.default = fastifyMysql
